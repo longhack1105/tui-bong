@@ -1,0 +1,89 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  STAFF
+}
+
+model User {
+  id             String    @id @default(cuid())
+  username       String    @unique @db.VarChar(50)
+  name           String    @db.VarChar(120)
+  passwordHash   String    @db.VarChar(255)
+  role           Role      @default(STAFF)
+  isActive       Boolean   @default(true)
+  // chống brute-force: sai 5 lần khoá 15 phút
+  failedAttempts Int       @default(0)
+  lockedUntil    DateTime?
+  lastLoginAt    DateTime?
+  lastLoginIp    String?   @db.VarChar(64)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  sessions       Session[]
+
+  @@index([role, isActive])
+  @@map("users")
+}
+
+model Session {
+  id        String    @id @default(cuid())
+  // Cookie giữ token gốc, DB chỉ lưu sha256(token) để lộ DB cũng không chiếm được phiên
+  tokenHash String    @unique @db.VarChar(64)
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userAgent String?   @db.VarChar(255)
+  ip        String?   @db.VarChar(64)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+// Kho hàng: thông tin sản phẩm, kích thước thùng/bao bì tính bằng cm
+model Product {
+  id          String   @id @default(cuid())
+  name        String   @db.VarChar(160)
+  description String?  @db.Text
+  category    String   @db.VarChar(60)
+  // ảnh đại diện (1 ảnh), đường dẫn công khai dạng /uploads/<file>
+  imagePath   String?  @db.VarChar(255)
+  images      ProductImage[]
+  // kích thước không bắt buộc: để null khi chưa đo
+  lengthCm    Float?
+  widthCm     Float?
+  heightCm    Float?
+  // số lượng tồn kho và đơn giá (đồng)
+  quantity    Int      @default(0)
+  price       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([category])
+  @@index([createdAt])
+  @@map("products")
+}
+
+// Ảnh phụ: một sản phẩm có nhiều ảnh, sắp theo sortOrder
+model ProductImage {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  path      String   @db.VarChar(255)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([productId, sortOrder])
+  @@map("product_images")
+}
+
